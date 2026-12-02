@@ -1,0 +1,212 @@
+# Copyright 2026 Trinect LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""LabSpace paper job: one PaperOrchestra run for one Agent Labs lab.
+
+Reads   <job>/input.json   (written by the LabSpace API)
+Writes  <job>/out/...      (PaperOrchestra's working files)
+        <job>/result.json  (what the API reads back)
+        <job>/final.pdf    (the compiled paper, when it compiled)
+
+input.json:
+  title, idea_md, experimental_log_md, research_cutoff,
+  data_statement, ai_statement     (LaTeX-safe text for the fixed sections)
+  figures: [{name, caption, chart: {type, title, x_label, y_label,
+             series: [{name, points: [[x, y], ...]}]}}]
+
+Usage: python -m labspace.run_job /workspace/job
+"""
+
+import json
+import os
+import re
+import sys
+import time
+import traceback
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+
+def _plot(chart, path):
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(6.4, 3.6), dpi=200)
+    kind = chart.get("type") or "line"
+    series = chart.get("series") or []
+    for i, s in enumerate(series):
+        pts = [p for p in (s.get("points") or []) if isinstance(p, (list, tuple)) and len(p) >= 2 and p[1] is not None]
+        if not pts:
+            continue
+        xs = [p[0] for p in pts]
+        ys = [p[1] for p in pts]
+        label = s.get("name") or None
+        if kind == "bar":
+            width = 0.8 / max(1, len(series))
+            offset = (i - (len(series) - 1) / 2) * width
+            numeric = all(isinstance(x, (int, float)) for x in xs)
+            pos = [x + offset for x in xs] if numeric else list(range(len(xs)))
+            ax.bar(pos, ys, width=width if numeric else 0.8, label=label)
+            if not numeric:
+                ax.set_xticks(range(len(xs)))
+                ax.set_xticklabels([str(x) for x in xs], rotation=45, ha="right", fontsize=7)
+        elif kind == "scatter":
+            ax.scatter(xs, ys, s=12, label=label)
+        else:
+            ax.plot(xs, ys, marker="o", markersize=2.5, linewidth=1.4, label=label)
+    ax.set_xlabel(chart.get("x_label") or "")
+    ax.set_ylabel(chart.get("y_label") or "")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(axis="y", alpha=0.25)
+    if len(series) > 1:
+        ax.legend(frameon=False, fontsize=8)
+    fig.tight_layout()
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def _usage(path):
+    totals = {"llm_calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "s2_requests": 0, "by_model": {}}
+    if not os.path.exists(path):
+        return totals
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                row = json.loads(line)
+            except Exception:
+                continue
+            if row.get("s2_request"):
+                totals["s2_requests"] += 1
+                continue
+            totals["llm_calls"] += 1
+            totals["prompt_tokens"] += int(row.get("prompt_tokens") or 0)
+            totals["completion_tokens"] += int(row.get("completion_tokens") or 0)
+            m = totals["by_model"].setdefault(row.get("model") or "?", {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0})
+            m["calls"] += 1
+            m["prompt_tokens"] += int(row.get("prompt_tokens") or 0)
+            m["completion_tokens"] += int(row.get("completion_tokens") or 0)
+    return totals
+
+
+def _fill_statements(tex, data_statement, ai_statement):
+    if "LABSPACE_DATA_STATEMENT" in tex and "LABSPACE_AI_STATEMENT" in tex:
+        tex = tex.replace("LABSPACE_DATA_STATEMENT", data_statement)
+        return tex.replace("LABSPACE_AI_STATEMENT", ai_statement)
+    # The writer dropped the placeholders: remove any partial copies and put
+    # the fixed sections back in front of the bibliography.
+    tex = re.sub(r"\\section\*\{(Data and Code Availability|Use of AI)\}.*?(?=\\section|\\bibliographystyle|\\bibliography|\\end\{document\})", "", tex, flags=re.S)
+    block = f"\\section*{{Data and Code Availability}}\n{data_statement}\n\n\\section*{{Use of AI}}\n{ai_statement}\n\n"
+    anchor = re.search(r"\\bibliographystyle|\\bibliography\{|\\end\{document\}", tex)
+    if anchor:
+        return tex[: anchor.start()] + block + tex[anchor.start():]
+    return tex + "\n" + block
+
+
+def main(job_dir):
+    started = time.time()
+    result_path = os.path.join(job_dir, "result.json")
+    status = {"ok": False}
+    try:
+        with open(os.path.join(job_dir, "input.json"), encoding="utf-8") as f:
+            job = json.load(f)
+        base_dir = os.path.join(job_dir, "out")
+        materials = os.path.join(base_dir, "raw_materials")
+        figures_dir = os.path.join(materials, "figures")
+        os.makedirs(figures_dir, exist_ok=True)
+        os.environ.setdefault("PO_USAGE_FILE", os.path.join(job_dir, "usage.jsonl"))
+
+        with open(os.path.join(materials, "idea.md"), "w", encoding="utf-8") as f:
+            f.write(job["idea_md"])
+        with open(os.path.join(materials, "experimental_log.md"), "w", encoding="utf-8") as f:
+            f.write(job["experimental_log_md"])
+        info = []
+        for fig in job.get("figures") or []:
+            name = re.sub(r"[^a-z0-9_\-]+", "_", fig["name"].lower()).strip("_") + ".png"
+            try:
+                _plot(fig.get("chart") or {}, os.path.join(figures_dir, name))
+                info.append({"name": name, "caption": fig.get("caption") or ""})
+            except Exception as exc:
+                print(f"Figure {name} skipped: {exc}")
+        with open(os.path.join(figures_dir, "info.json"), "w", encoding="utf-8") as f:
+            json.dump(info, f, indent=2)
+
+        from methods.paper_writer import write_single_paper
+
+        model = os.environ.get("PO_GATEWAY_MODEL", "anthropic/claude-sonnet-5.5")
+        ok = write_single_paper(
+            base_dir=base_dir,
+            latex_template_dir=os.path.join(ROOT, "templates", "labspace"),
+            idea_filename="idea.md",
+            experimental_log_filename="experimental_log.md",
+            writer_model_name=model,
+            reflection_model_name=os.environ.get("PO_REFLECTION_MODEL", model),
+            research_cutoff=job.get("research_cutoff") or time.strftime("%Y-%m"),
+        )
+        source_path = os.path.join(base_dir, "final_source.json")
+        if not ok or not os.path.exists(source_path):
+            raise RuntimeError("PaperOrchestra did not produce a paper.")
+        with open(source_path, encoding="utf-8") as f:
+            source = json.load(f)
+        with open(source["tex"], encoding="utf-8") as f:
+            tex = f.read()
+        tex = _fill_statements(tex, job.get("data_statement", ""), job.get("ai_statement", ""))
+
+        from utils.pdf_utils import compile_latex
+
+        workdir = source["workdir"]
+        with open(os.path.join(workdir, "labspace_final.tex"), "w", encoding="utf-8") as f:
+            f.write(tex)
+        final_pdf = os.path.join(job_dir, "final.pdf")
+        compile_latex(workdir, final_pdf, "labspace_final", timeout=60)
+
+        bib = ""
+        if os.path.exists(source["bib"]):
+            with open(source["bib"], encoding="utf-8") as f:
+                bib = f.read()
+        citation_map = {}
+        cmap = os.path.join(base_dir, "literature_agent_output", "citation_map.json")
+        if os.path.exists(cmap):
+            with open(cmap, encoding="utf-8") as f:
+                citation_map = json.load(f)
+
+        status.update(
+            ok=True,
+            compiled=os.path.exists(final_pdf),
+            tex=tex,
+            bib=bib,
+            citation_map=citation_map,
+            figures=info,
+            initial_score=source.get("initial_score"),
+            final_score=source.get("final_score"),
+            refinement=[
+                {"round": k, "outcome": v.get("outcome"), "overall_before": (v.get("scores_before") or {}).get("Overall"), "overall_after": (v.get("scores_after") or {}).get("Overall")}
+                for k, v in (source.get("worklog") or {}).items()
+            ],
+        )
+    except Exception as exc:
+        status["error"] = str(exc)[:2000]
+        status["traceback"] = traceback.format_exc(limit=15)[-4000:]
+    finally:
+        status["usage"] = _usage(os.environ.get("PO_USAGE_FILE", os.path.join(job_dir, "usage.jsonl")))
+        status["seconds"] = round(time.time() - started, 1)
+        with open(result_path, "w", encoding="utf-8") as f:
+            json.dump(status, f)
+    return 0 if status["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else "/workspace/job"))

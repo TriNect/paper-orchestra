@@ -186,6 +186,24 @@ def write_single_paper(
             shutil.copy(content_refinment_agent_output_pdf_path, final_pdf_path)
             print(" >> Final PDF saved to:\n", final_pdf_path)
 
+            # LabSpace change: record which LaTeX source produced the final
+            # PDF, plus the reviewer scores, for the caller to pick up.
+            final_tex_path = osp.splitext(content_refinment_agent_output_pdf_path)[0] + ".tex"
+            with open(osp.join(base_dir, "final_source.json"), "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "tex": final_tex_path,
+                        "bib": osp.join(content_refinement_workdir, "references.bib"),
+                        "workdir": content_refinement_workdir,
+                        "initial_score": getattr(content_refinement_agent, "initial_score", None),
+                        "final_score": getattr(content_refinement_agent, "current_score", None),
+                        "worklog": getattr(content_refinement_agent, "worklogs", {}),
+                    },
+                    f,
+                    indent=2,
+                    default=str,
+                )
+
             succeed = True
             return True
 

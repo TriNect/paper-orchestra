@@ -26,7 +26,8 @@ from methods.prompts.literature_review_agent import (
     literature_review_agent_writter_prompt,
 )
 from utils.gemini_utils import call_gemini_with_contents, parse_gemini_latex_results
-from utils.scholar_utils import s2_title_search
+from utils.scholar_utils import s2_title_search, s2_keyword_search
+from utils.gateway_utils import gateway_enabled
 
 
 class CandidatePaper(BaseModel):
@@ -54,6 +55,10 @@ class PaperData(BaseModel):
     volume: Optional[str] = None
     pages: Optional[str] = None
     publication_date: Optional[str] = None
+    # LabSpace change: keep the identifiers so every reference can be checked.
+    paper_id: Optional[str] = None
+    doi: Optional[str] = None
+    url: Optional[str] = None
 
 
 class WriterOutput(BaseModel):
@@ -202,8 +207,8 @@ class HybridLiteratureAgent:
         import time
 
         for item in all_candidates_with_tasks:
-            # wait 1s per query to avoid SS rate limits!
-            time.sleep(1.0)
+            # LabSpace change: scholar_utils spaces every request itself and
+            # answers repeat titles from its cache, so no fixed sleep here.
             self._enrich_and_register_paper(
                 item["cand"], item["task"], registry, cutoff_date
             )
@@ -369,6 +374,9 @@ class HybridLiteratureAgent:
                     volume=j_info.get("volume"),
                     pages=j_info.get("pages"),
                     publication_date=s2_data.get("publicationDate"),
+                    paper_id=s2_data.get("paperId"),
+                    doi=(s2_data.get("externalIds") or {}).get("DOI"),
+                    url=s2_data.get("url"),
                 )
 
                 final_norm_title = self._normalize_title(full_obj.title)
@@ -423,7 +431,58 @@ class HybridLiteratureAgent:
 
         return True
 
+    def _discover_candidates_from_s2(self, task, outline, cutoff_date) -> List[Dict]:
+        """LabSpace change: discovery without Google Search grounding.
+
+        Searches Semantic Scholar for the task, then asks the model to choose
+        only from the papers that came back, so every candidate is a real,
+        indexed paper. Used when PO_LLM_BACKEND=gateway.
+        """
+        query = str(task.get("focus", "")).strip()
+        papers = s2_keyword_search(query, limit=15) if query else []
+        if not papers and query:
+            short = " ".join(re.sub(r"[^A-Za-z0-9 \-]", " ", query).split()[:8])
+            if short and short != query:
+                papers = s2_keyword_search(short, limit=15)
+        papers = [p for p in papers if p.get("title") and p.get("abstract") and self._is_paper_allowed(p, cutoff_date)]
+        if not papers:
+            return []
+        listing = "\n".join(
+            f"[{i}] {p['title']} ({p.get('year') or 'n.d.'}; {p.get('venue') or 'unknown venue'}; cited {p.get('citationCount') or 0}x)\n    {(p.get('abstract') or '')[:400]}"
+            for i, p in enumerate(papers)
+        )
+        want = "EXACTLY 1 paper (the one the hint refers to), or none if no listed paper matches" if task.get("search_type") == "targeted" else "every paper that is genuinely relevant (often 3-8; none if none fit)"
+        prompt = f"""You are choosing references for a research paper.
+
+SEARCH TASK: {task['focus']}
+CONTEXT: {task['context']}
+CUTOFF DATE: published before {cutoff_date}
+
+These papers came back from Semantic Scholar:
+{listing}
+
+Choose {want}. Use only papers from the list above, copying each title exactly.
+Return json (```json content```) following this schema:
+{DiscoveryResult.model_json_schema()}
+"""
+        response_dict = call_gemini_with_contents(
+            model_name="gemini-3-flash-preview",
+            contents=[prompt],
+            generation_configs={},
+        )
+        chosen = (response_dict.get("parsed_response") or {}).get("candidates", []) or []
+        known = {self._normalize_title(p["title"]): p for p in papers}
+        out = []
+        for c in chosen:
+            title = c.get("title") if isinstance(c, dict) else getattr(c, "title", None)
+            if title and self._normalize_title(title) in known:
+                p = known[self._normalize_title(title)]
+                out.append({"title": p["title"], "year": p.get("year") or 0, "reason": (c.get("reason") if isinstance(c, dict) else "") or ""})
+        return out
+
     def _discover_candidates(self, task, outline, cutoff_date) -> List[CandidatePaper]:
+        if gateway_enabled():
+            return self._discover_candidates_from_s2(task, outline, cutoff_date)
         intro_plan = outline.get("intro_related_work_plan", {}).get(
             "introduction_strategy", {}
         )
@@ -550,15 +609,19 @@ class HybridLiteratureAgent:
             p.citation_key = unique_key
             seen_keys.add(unique_key)
 
-            author_str = " and ".join(p.authors) if p.authors else "Unknown"
+            # LabSpace change: escape characters that break BibTeX/LaTeX.
+            esc = lambda v: re.sub(r"(?<!\\)([&%#_$])", r"\\\1", str(v or ""))
+            author_str = " and ".join(esc(a) for a in p.authors) if p.authors else "Unknown"
             entry_type = "article" if p.journal else "inproceedings"
 
-            entry = f"@{entry_type}{{{p.citation_key},\n  title={{{p.title}}},\n  author={{{author_str}}},\n"
+            entry = f"@{entry_type}{{{p.citation_key},\n  title={{{esc(p.title)}}},\n  author={{{author_str}}},\n"
             if p.journal:
-                entry += f"  journal={{{p.journal}}},\n"
+                entry += f"  journal={{{esc(p.journal)}}},\n"
             else:
-                entry += f"  booktitle={{{p.venue}}},\n"
+                entry += f"  booktitle={{{esc(p.venue)}}},\n"
             entry += f"  year={{{p.year}}}"
+            if p.doi:
+                entry += f",\n  doi={{{p.doi}}}"
             if p.volume:
                 entry += f",\n  volume={{{p.volume}}}"
             if p.pages:
@@ -576,6 +639,9 @@ class HybridLiteratureAgent:
                 "venue": p.venue,
                 "year": p.year,
                 "abstract": p.abstract.strip(),
+                "paper_id": p.paper_id,
+                "doi": p.doi,
+                "url": p.url,
             }
             for p in papers
             if p.abstract

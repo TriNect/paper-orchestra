@@ -1,0 +1,19 @@
+# LabSpace runtime (Modal, Linux, Python 3.11). Same as requirements.txt minus
+# the Streamlit demo, with the headless OpenCV build.
+google-genai==3.6.1
+joblib==1.6.0
+json_repair==0.64.10
+matplotlib==3.11.2
+numpy==2.5.5
+openai==3.62.2
+opencv-python-headless==5.1.0.95
+pydantic==2.14.4
+pymupdf==2.2
+pymupdf4llm==2.2
+pyOpenSSL==26.5.1
+pypdf==7.2.0
+python-dotenv==1.2.4
+requests==2.34.2
+rich==15.0.0
+thefuzz==0.22.1
+tqdm==4.70.1
