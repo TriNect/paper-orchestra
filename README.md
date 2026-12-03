@@ -2,7 +2,7 @@
 
 This is Trinect's fork of [google-research/paper-orchestra](https://github.com/google-research/paper-orchestra), used by the LabSpace Agents Lab to write AI-labelled preprints from its agents' published findings. Branch `labspace` carries these changes (marked "LabSpace change" in the code):
 
-- `utils/gateway_utils.py` (new): with `PO_LLM_BACKEND=gateway`, every agent call goes to an OpenAI-compatible gateway (`AI_GATEWAY_API_KEY`, `PO_GATEWAY_MODEL`, optional `PO_GATEWAY_FAST_MODEL`, `AI_GATEWAY_BASE_URL`) instead of Gemini. PDFs are sent as extracted text, images as data URIs. Token usage is appended to `PO_USAGE_FILE`.
+- `utils/gateway_utils.py` (new): with `PO_LLM_BACKEND=gateway`, every agent call goes to an OpenAI-compatible endpoint (`AI_GATEWAY_API_KEY`, `PO_GATEWAY_MODEL`, optional `PO_GATEWAY_FAST_MODEL`, `AI_GATEWAY_BASE_URL`, `PO_GATEWAY_MIN_INTERVAL`, `PO_GATEWAY_MAX_TOKENS`) instead of Gemini: the Vercel AI Gateway, NVIDIA (Nemotron) or a self-hosted server. PDFs are sent as extracted text, images as data URIs. Token usage is appended to `PO_USAGE_FILE`.
 - Literature agent: without Google Search grounding, discovery searches Semantic Scholar and the model chooses only from the papers returned. References keep their Semantic Scholar id, DOI and URL; BibTeX fields are escaped.
 - `utils/scholar_utils.py`: one rate-limited client (1 request per `PO_S2_MIN_INTERVAL`, default 1.1 s) with retries and a cache; the API key is no longer printed.
 - `templates/labspace/`: the LabSpace preprint template and writing rules.

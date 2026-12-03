@@ -37,6 +37,22 @@ from openai import OpenAI  # type: ignore
 _client = None
 _client_lock = threading.Lock()
 _usage_lock = threading.Lock()
+_pace_lock = threading.Lock()
+_last_call = [0.0]
+
+
+def _pace():
+    """Spaces calls PO_GATEWAY_MIN_INTERVAL seconds apart across threads
+    (e.g. 1.8 for NVIDIA's free trial endpoint, which allows ~35 requests a
+    minute). 0 or unset means no spacing."""
+    interval = float(os.environ.get("PO_GATEWAY_MIN_INTERVAL", "0") or 0)
+    if interval <= 0:
+        return
+    with _pace_lock:
+        wait = _last_call[0] + interval - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        _last_call[0] = time.time()
 
 DEFAULT_BASE_URL = "https://ai-gateway.vercel.sh/v1"
 DEFAULT_MODEL = "anthropic/claude-sonnet-5.5"
@@ -196,6 +212,7 @@ def call_gateway_with_contents(
     parsed_response = None
     for attempt in range(max_retries):
         try:
+            _pace()
             started = time.time()
             response = client.chat.completions.create(model=model, messages=messages, max_tokens=max_tokens)
             _record_usage(model, getattr(response, "usage", None), time.time() - started)
@@ -211,6 +228,8 @@ def call_gateway_with_contents(
             message = str(e)
             print(f"Warning: gateway call (model={model}) failed on attempt {attempt + 1} of {max_retries}: {message[:300]}")
             if "400" in message and "context" in message.lower():
+                raise
+            if "401" in message or "403" in message:
                 raise
             if attempt + 1 == max_retries:
                 raise
