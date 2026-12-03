@@ -34,8 +34,11 @@ def romanize(text: str) -> str:
     """LabSpace change: pdflatex with T1 fonts prints Latin letters (accents
     included) but not Cyrillic, Greek, CJK and so on; romanize those, as
     reference lists usually do."""
+    import html
     from unidecode import unidecode  # type: ignore
 
+    # Semantic Scholar metadata sometimes carries HTML entities ("&amp;").
+    text = html.unescape(text)
     return "".join(ch if ord(ch) <= 0x24F else unidecode(ch) for ch in text)
 
 
