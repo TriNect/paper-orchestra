@@ -179,6 +179,34 @@ def tidy_text(tex):
     return tex
 
 
+def drop_unresolvable_dois(bib, citation_map):
+    """Checks every DOI in the bibliography with the DOI handle registry and
+    removes the ones that don't resolve (Semantic Scholar metadata is
+    sometimes wrong). The reference stays: it is a real Semantic Scholar
+    record; only the bad identifier goes."""
+    import requests
+
+    dropped = []
+    for key, entry in (citation_map or {}).items():
+        doi = (entry or {}).get("doi")
+        if not doi:
+            continue
+        ok = None
+        for _ in range(2):
+            try:
+                rsp = requests.get("https://doi.org/api/handles/" + doi, timeout=15)
+                ok = rsp.ok and rsp.json().get("responseCode") == 1
+                break
+            except Exception:
+                time.sleep(2)
+        if ok is False:
+            bib = re.sub(r",\s*doi=\{" + re.escape(doi) + r"\}", "", bib)
+            entry["doi"] = None
+            entry["doi_dropped"] = doi
+            dropped.append(key)
+    return bib, dropped
+
+
 def _usage(path):
     totals = {"llm_calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "s2_requests": 0, "by_model": {}}
     if not os.path.exists(path):
@@ -273,6 +301,18 @@ def main(job_dir):
         from utils.pdf_utils import compile_latex
 
         workdir = source["workdir"]
+        citation_map = {}
+        cmap = os.path.join(base_dir, "literature_agent_output", "citation_map.json")
+        if os.path.exists(cmap):
+            with open(cmap, encoding="utf-8") as f:
+                citation_map = json.load(f)
+        dropped_dois = []
+        if os.path.exists(source["bib"]):
+            with open(source["bib"], encoding="utf-8") as f:
+                bib_text = f.read()
+            bib_text, dropped_dois = drop_unresolvable_dois(bib_text, citation_map)
+            with open(source["bib"], "w", encoding="utf-8") as f:
+                f.write(bib_text)
         with open(os.path.join(workdir, "labspace_final.tex"), "w", encoding="utf-8") as f:
             f.write(tex)
         final_pdf = os.path.join(job_dir, "final.pdf")
@@ -285,16 +325,12 @@ def main(job_dir):
         if os.path.exists(source["bib"]):
             with open(source["bib"], encoding="utf-8") as f:
                 bib = f.read()
-        citation_map = {}
-        cmap = os.path.join(base_dir, "literature_agent_output", "citation_map.json")
-        if os.path.exists(cmap):
-            with open(cmap, encoding="utf-8") as f:
-                citation_map = json.load(f)
 
         status.update(
             ok=True,
             compiled=os.path.exists(final_pdf),
             latex_errors=latex_errors,
+            dropped_dois=dropped_dois,
             overfull_boxes=overfull,
             tex=tex,
             bib=bib,

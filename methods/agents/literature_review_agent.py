@@ -30,6 +30,15 @@ from utils.scholar_utils import s2_title_search, s2_keyword_search
 from utils.gateway_utils import gateway_enabled
 
 
+def romanize(text: str) -> str:
+    """LabSpace change: pdflatex with T1 fonts prints Latin letters (accents
+    included) but not Cyrillic, Greek, CJK and so on; romanize those, as
+    reference lists usually do."""
+    from unidecode import unidecode  # type: ignore
+
+    return "".join(ch if ord(ch) <= 0x24F else unidecode(ch) for ch in text)
+
+
 class CandidatePaper(BaseModel):
     title: str
     year: int
@@ -610,7 +619,7 @@ Return json (```json content```) following this schema:
             seen_keys.add(unique_key)
 
             # LabSpace change: escape characters that break BibTeX/LaTeX.
-            esc = lambda v: re.sub(r"(?<!\\)([&%#_$])", r"\\\1", str(v or ""))
+            esc = lambda v: re.sub(r"(?<!\\)([&%#_$])", r"\\\1", romanize(str(v or "")))
             author_str = " and ".join(esc(a) for a in p.authors) if p.authors else "Unknown"
             entry_type = "article" if p.journal else "inproceedings"
 

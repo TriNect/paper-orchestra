@@ -17,3 +17,4 @@ requests==2.34.2
 rich==15.0.0
 thefuzz==0.22.1
 tqdm==4.70.1
+Unidecode==1.4.0
