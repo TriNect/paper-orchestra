@@ -171,6 +171,14 @@ def latex_log_problems(log_path):
     return errors[:20], overfull
 
 
+def tidy_text(tex):
+    """Small, safe fixes: hand-numbered headings ("\\section{4 Results}",
+    which LaTeX numbers again) and r^2 typed as text."""
+    tex = re.sub(r"\\((?:sub)*section|paragraph)(\*?)\{\s*(?:[A-Z]\.)?\d+(?:\.\d+)*\.?\s+", r"\\\1\2{", tex)
+    tex = re.sub(r"(?<![$\\A-Za-z])r\s*(?:\\\^\{\}|\\\^|\\textasciicircum\{\}|\^|ˆ)\s*\{?2\}?(?![$}\w])", lambda _m: "$r^2$", tex)
+    return tex
+
+
 def _usage(path):
     totals = {"llm_calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "s2_requests": 0, "by_model": {}}
     if not os.path.exists(path):
@@ -258,6 +266,7 @@ def main(job_dir):
         tex = _fill_statements(tex, job.get("data_statement", ""), job.get("ai_statement", ""))
         tex = trim_document(tex)
         tex = escape_text_underscores(tex)
+        tex = tidy_text(tex)
         if job.get("author_tex"):
             tex = re.sub(r"\\author\{[^}]*\}", lambda _m: "\\author{" + job["author_tex"] + "}", tex, count=1)
 
