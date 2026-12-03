@@ -173,6 +173,23 @@ def compile_latex(cwd, pdf_file, texfile_name="template", timeout=30):
     if os.path.exists(source_pdf):
         os.remove(source_pdf)
 
+    # LabSpace change: drop anything a model left before \documentclass or
+    # after \end{document}; stray text there makes LaTeX print its internals.
+    tex_path = os.path.join(cwd, f"{texfile_name}.tex")
+    if os.path.exists(tex_path):
+        with open(tex_path, encoding="utf-8") as f:
+            original = f.read()
+        trimmed = original
+        start = trimmed.find("\\documentclass")
+        if start > 0:
+            trimmed = trimmed[start:]
+        end = trimmed.rfind("\\end{document}")
+        if end >= 0:
+            trimmed = trimmed[: end + len("\\end{document}")] + "\n"
+        if trimmed != original:
+            with open(tex_path, "w", encoding="utf-8") as f:
+                f.write(trimmed)
+
     env = dict(os.environ)
     for var in ["TEXINPUTS", "TEXMFHOME", "TEXMF", "TEXMFVAR", "TEXMFCONFIG"]:
         env.pop(var, None)

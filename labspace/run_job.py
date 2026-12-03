@@ -140,6 +140,37 @@ def escape_text_underscores(tex):
     return head + "".join(out)
 
 
+def trim_document(tex):
+    """Keeps only \\documentclass ... \\end{document}. Models sometimes leave
+    a label (for example "paper_content") in front of the class, which makes
+    LaTeX typeset its own internals."""
+    start = tex.find("\\documentclass")
+    if start > 0:
+        tex = tex[start:]
+    end = tex.rfind("\\end{document}")
+    if end >= 0:
+        tex = tex[: end + len("\\end{document}")] + "\n"
+    return tex
+
+
+def latex_log_problems(log_path):
+    """LaTeX errors ("! ...") and overfull boxes from a compile log."""
+    errors, overfull = [], 0
+    if not os.path.exists(log_path):
+        return ["No LaTeX log was written."], 0
+    with open(log_path, encoding="utf-8", errors="replace") as f:
+        lines = f.read().splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("! "):
+            detail = " ".join(l.strip() for l in lines[i + 1 : i + 3] if l.strip())
+            errors.append((line[2:] + (" — " + detail if detail else ""))[:300])
+        elif line.startswith("Overfull \\hbox"):
+            m = re.search(r"\(([\d.]+)pt too wide\)", line)
+            if m and float(m.group(1)) > 10:
+                overfull += 1
+    return errors[:20], overfull
+
+
 def _usage(path):
     totals = {"llm_calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "s2_requests": 0, "by_model": {}}
     if not os.path.exists(path):
@@ -225,6 +256,7 @@ def main(job_dir):
         with open(source["tex"], encoding="utf-8") as f:
             tex = f.read()
         tex = _fill_statements(tex, job.get("data_statement", ""), job.get("ai_statement", ""))
+        tex = trim_document(tex)
         tex = escape_text_underscores(tex)
         if job.get("author_tex"):
             tex = re.sub(r"\\author\{[^}]*\}", lambda _m: "\\author{" + job["author_tex"] + "}", tex, count=1)
@@ -236,6 +268,9 @@ def main(job_dir):
             f.write(tex)
         final_pdf = os.path.join(job_dir, "final.pdf")
         compile_latex(workdir, final_pdf, "labspace_final", timeout=60)
+        latex_errors, overfull = latex_log_problems(os.path.join(workdir, "labspace_final.log"))
+        if not tex.lstrip().startswith("\\documentclass"):
+            latex_errors.insert(0, "The LaTeX source does not start with \\documentclass.")
 
         bib = ""
         if os.path.exists(source["bib"]):
@@ -250,6 +285,8 @@ def main(job_dir):
         status.update(
             ok=True,
             compiled=os.path.exists(final_pdf),
+            latex_errors=latex_errors,
+            overfull_boxes=overfull,
             tex=tex,
             bib=bib,
             citation_map=citation_map,
