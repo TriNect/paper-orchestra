@@ -80,6 +80,66 @@ def _plot(chart, path):
     plt.close(fig)
 
 
+_VERBATIM_ARGS = ("cite", "citep", "citet", "citealp", "citeauthor", "citeyear", "ref", "eqref", "autoref", "label",
+                  "url", "href", "includegraphics", "input", "include", "bibliography", "bibliographystyle", "graphicspath", "usepackage", "documentclass")
+
+
+def escape_text_underscores(tex):
+    """Escapes "_" that sit in running text (outside math and outside the
+    arguments of commands such as \\cite or \\includegraphics). An unescaped
+    underscore in text switches LaTeX into math and garbles the line."""
+    start = tex.find("\\begin{document}")
+    head, body = (tex[:start], tex[start:]) if start >= 0 else ("", tex)
+    out, i, n = [], 0, len(body)
+    math = None  # "$", "$$", "\\(", "\\[", or an environment name
+    math_envs = ("equation", "equation*", "align", "align*", "gather", "gather*", "multline", "multline*", "eqnarray", "eqnarray*", "math", "displaymath")
+    while i < n:
+        c = body[i]
+        if c == "%" and (i == 0 or body[i - 1] != "\\"):
+            j = body.find("\n", i)
+            j = n if j < 0 else j
+            out.append(body[i:j]); i = j; continue
+        if c == "\\":
+            m = re.match(r"\\([A-Za-z]+\*?)", body[i:])
+            if m:
+                name = m.group(1)
+                if math is None and name in ("begin",):
+                    env = re.match(r"\\begin\{([^}]*)\}", body[i:])
+                    if env and env.group(1) in math_envs:
+                        math = env.group(1)
+                elif math is not None and name == "end":
+                    env = re.match(r"\\end\{([^}]*)\}", body[i:])
+                    if env and env.group(1) == math:
+                        math = None
+                if name.rstrip("*") in _VERBATIM_ARGS:
+                    j = i + len(m.group(0))
+                    while j < n and body[j] in "[{":
+                        close = "]" if body[j] == "[" else "}"
+                        depth, k = 0, j
+                        while k < n:
+                            if body[k] in "[{": depth += 1
+                            elif body[k] in "]}":
+                                depth -= 1
+                                if depth == 0 and body[k] == close: break
+                            k += 1
+                        j = k + 1
+                    out.append(body[i:j]); i = j; continue
+                out.append(m.group(0)); i += len(m.group(0)); continue
+            if body[i:i + 2] in ("\\(", "\\["):
+                math = math or body[i:i + 2]
+            elif body[i:i + 2] in ("\\)", "\\]") and math in ("\\(", "\\["):
+                math = None
+            out.append(body[i:i + 2]); i += 2; continue
+        if c == "$":
+            if body[i:i + 2] == "$$":
+                math = None if math == "$$" else (math or "$$"); out.append("$$"); i += 2; continue
+            math = None if math == "$" else (math or "$"); out.append("$"); i += 1; continue
+        if c == "_" and math is None:
+            out.append("\\_"); i += 1; continue
+        out.append(c); i += 1
+    return head + "".join(out)
+
+
 def _usage(path):
     totals = {"llm_calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "s2_requests": 0, "by_model": {}}
     if not os.path.exists(path):
@@ -165,6 +225,7 @@ def main(job_dir):
         with open(source["tex"], encoding="utf-8") as f:
             tex = f.read()
         tex = _fill_statements(tex, job.get("data_statement", ""), job.get("ai_statement", ""))
+        tex = escape_text_underscores(tex)
         if job.get("author_tex"):
             tex = re.sub(r"\\author\{[^}]*\}", lambda _m: "\\author{" + job["author_tex"] + "}", tex, count=1)
 

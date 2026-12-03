@@ -461,7 +461,7 @@ CUTOFF DATE: published before {cutoff_date}
 These papers came back from Semantic Scholar:
 {listing}
 
-Choose {want}. Use only papers from the list above, copying each title exactly.
+Choose {want}. A paper qualifies only if its subject matches the task and the broader project; reject papers from unrelated fields even when they share a method word (for example "bibliometric analysis" of an unrelated topic). Use only papers from the list above, copying each title exactly.
 Return json (```json content```) following this schema:
 {DiscoveryResult.model_json_schema()}
 """
