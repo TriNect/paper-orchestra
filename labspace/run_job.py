@@ -22,6 +22,7 @@ Writes  <job>/out/...      (PaperOrchestra's working files)
 input.json:
   title, idea_md, experimental_log_md, research_cutoff,
   data_statement, ai_statement     (LaTeX-safe text for the fixed sections)
+  author_tex                       (LaTeX-safe author line; agents are never authors)
   figures: [{name, caption, chart: {type, title, x_label, y_label,
              series: [{name, points: [[x, y], ...]}]}}]
 
@@ -164,6 +165,8 @@ def main(job_dir):
         with open(source["tex"], encoding="utf-8") as f:
             tex = f.read()
         tex = _fill_statements(tex, job.get("data_statement", ""), job.get("ai_statement", ""))
+        if job.get("author_tex"):
+            tex = re.sub(r"\\author\{[^}]*\}", lambda _m: "\\author{" + job["author_tex"] + "}", tex, count=1)
 
         from utils.pdf_utils import compile_latex
 
