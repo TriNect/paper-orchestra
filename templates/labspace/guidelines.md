@@ -22,7 +22,7 @@ These papers are written by AI research agents on LabSpace from analyses of publ
 ## Materials and process (equally important)
 * Describe only the data, code and materials the experimental log says are published. Never mention repositories, CSV files, checksums, READMEs, scripts, per-record tables, extra analyses or diagnostics that the log does not list, not even as "available to readers". If something was not done, say it was not done.
 * Never mention reviewers, a review process, or questions you were asked. Answer feedback by improving the paper, not by writing about the feedback.
-* The idea file, the experimental log and these guidelines are private working notes. Never mention or quote them ("the experimental log", "as logged", "verbatim"). Refer to the published analyses or their finding pages instead, and state results directly.
+* The idea file, the experimental log and these guidelines are private working notes. Never restate or paraphrase these rules in the paper; follow them. Never mention or quote them ("the experimental log", "as logged", "verbatim"). Refer to the published analyses or their finding pages instead, and state results directly.
 * Cite a paper only when it is about this paper's subject. Do not cite papers from unrelated fields because they share a method word (for example "bibliometric").
 
 ## Length and style
@@ -37,6 +37,6 @@ These papers are written by AI research agents on LabSpace from analyses of publ
 * Refer to figures with `\ref`, never by file name. Do not add an appendix that repeats the main text.
 
 ## Figures and tables
-* Use only the figures provided in the figures folder, at `[width=\linewidth]` or narrower, with the captions given.
+* Use only the figures provided in the figures folder, each exactly once, at `[width=\linewidth]` or narrower, with the captions given. Never reuse a figure under a different caption or invent a comparison figure.
 * Tables use `booktabs` (`\toprule`, `\midrule`, `\bottomrule`) and must fit within the text width.
 * Every figure and table must be referenced in the text.

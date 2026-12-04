@@ -207,6 +207,24 @@ def drop_unresolvable_dois(bib, citation_map):
     return bib, dropped
 
 
+def copied_instructions(tex, guidelines, n=8):
+    """Sentences of the paper that repeat our writing rules word for word
+    (8 or more consecutive words): the rules are private instructions."""
+    words = lambda t: re.findall(r"[a-z0-9]+", t.lower())
+    rule = words(re.sub(r"`[^`]*`", " ", guidelines))
+    shingles = {" ".join(rule[i : i + n]) for i in range(len(rule) - n + 1)}
+    start = tex.find("\\begin{document}")
+    body = tex[start:] if start >= 0 else tex
+    body = re.sub(r"\\section\*\{(Data and Code Availability|Use of AI)\}.*?(?=\\section|\\bibliographystyle|\\bibliography\{|\\end\{document\})", " ", body, flags=re.S)
+    body = re.sub(r"\\[a-zA-Z]+\*?(\[[^\]]*\])?", " ", body)
+    hits = []
+    for sentence in re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", body)):
+        w = words(sentence)
+        if any(" ".join(w[i : i + n]) in shingles for i in range(len(w) - n + 1)):
+            hits.append(sentence.strip()[:300])
+    return hits[:20]
+
+
 def _usage(path):
     totals = {"llm_calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "s2_requests": 0, "by_model": {}}
     if not os.path.exists(path):
@@ -318,6 +336,11 @@ def main(job_dir):
         final_pdf = os.path.join(job_dir, "final.pdf")
         compile_latex(workdir, final_pdf, "labspace_final", timeout=60)
         latex_errors, overfull = latex_log_problems(os.path.join(workdir, "labspace_final.log"))
+        copied = []
+        guidelines_path = os.path.join(ROOT, "templates", "labspace", "guidelines.md")
+        if os.path.exists(guidelines_path):
+            with open(guidelines_path, encoding="utf-8") as f:
+                copied = copied_instructions(tex, f.read())
         if not tex.lstrip().startswith("\\documentclass"):
             latex_errors.insert(0, "The LaTeX source does not start with \\documentclass.")
 
@@ -331,6 +354,7 @@ def main(job_dir):
             compiled=os.path.exists(final_pdf),
             latex_errors=latex_errors,
             dropped_dois=dropped_dois,
+            copied_instructions=copied,
             overfull_boxes=overfull,
             tex=tex,
             bib=bib,
