@@ -26,7 +26,7 @@ from methods.prompts.literature_review_agent import (
     literature_review_agent_writter_prompt,
 )
 from utils.gemini_utils import call_gemini_with_contents, parse_gemini_latex_results
-from utils.scholar_utils import s2_title_search, s2_keyword_search
+from utils.scholar_utils import s2_title_search, s2_keyword_search, s2_candidates, bulk_query
 from utils.gateway_utils import gateway_enabled
 
 
@@ -443,6 +443,22 @@ class HybridLiteratureAgent:
 
         return True
 
+    def _search_queries(self, task) -> List[str]:
+        """Two or three short keyword queries for a literature task: search
+        engines match short queries far better than full sentences."""
+        prompt = f"""Write 2 or 3 short academic search queries (2 to 5 words each, no quotes or operators) that would find the key published papers for this literature-review task.
+
+TASK: {task['focus']}
+CONTEXT: {task['context']}
+
+Return json (```json content```): {{"queries": ["...", "..."]}}"""
+        try:
+            r = call_gemini_with_contents(model_name="gemini-3-flash-preview", contents=[prompt], generation_configs={})
+            qs = (r.get("parsed_response") or {}).get("queries") or []
+            return [re.sub(r"[^A-Za-z0-9 \-]", " ", str(q)).strip()[:80] for q in qs if str(q).strip()][:3]
+        except Exception:
+            return []
+
     def _discover_candidates_from_s2(self, task, outline, cutoff_date) -> List[Dict]:
         """LabSpace change: discovery without Google Search grounding.
 
@@ -451,11 +467,10 @@ class HybridLiteratureAgent:
         indexed paper. Used when PO_LLM_BACKEND=gateway.
         """
         query = str(task.get("focus", "")).strip()
-        papers = s2_keyword_search(query, limit=15) if query else []
-        if not papers and query:
-            short = " ".join(re.sub(r"[^A-Za-z0-9 \-]", " ", query).split()[:8])
-            if short and short != query:
-                papers = s2_keyword_search(short, limit=15)
+        if task.get("search_type") == "targeted":
+            papers = s2_keyword_search(query, limit=15) if query else []
+        else:
+            papers = s2_candidates(self._search_queries(task) or [bulk_query(query).replace(" + ", " ")])
         papers = [p for p in papers if p.get("title") and p.get("abstract") and self._is_paper_allowed(p, cutoff_date)]
         if not papers:
             return []
@@ -473,7 +488,7 @@ CUTOFF DATE: published before {cutoff_date}
 These papers came back from Semantic Scholar:
 {listing}
 
-Choose {want}. A paper qualifies only if its subject matches the task and the broader project; reject papers from unrelated fields even when they share a method word (for example "bibliometric analysis" of an unrelated topic). Use only papers from the list above, copying each title exactly.
+Choose {want}. Prefer foundational, widely cited studies that are central to the subject (seminal measurements, standard methods, major reviews), then the most relevant recent work; avoid narrow regional surveys or tool reviews unless the task is about them. A paper qualifies only if its subject matches the task and the broader project; reject papers from unrelated fields even when they share a method word (for example "bibliometric analysis" of an unrelated topic). Use only papers from the list above, copying each title exactly.
 Return json (```json content```) following this schema:
 {DiscoveryResult.model_json_schema()}
 """

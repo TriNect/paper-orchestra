@@ -106,6 +106,48 @@ def s2_keyword_search(query: str, limit: int = 15) -> List[Dict]:
     return papers
 
 
+_STOP = set("""a an and are as at be by for from has have how in into is it its of on or that the their this to was were what when which while with within across using use used between among over under about does do than then also more most less least each per year years data study studies analysis analyses research paper papers""".split())
+
+
+def bulk_query(text: str, words: int = 4) -> str:
+    """Turns a task description into a Semantic Scholar bulk-search query:
+    the first few content words, all required (bulk search is boolean)."""
+    seen, terms = set(), []
+    for w in re.findall(r"[A-Za-z][A-Za-z\-]{2,}", text or ""):
+        lw = w.lower()
+        if lw in _STOP or lw in seen:
+            continue
+        seen.add(lw)
+        terms.append(lw)
+        if len(terms) == words:
+            break
+    return " + ".join(terms)
+
+
+def s2_candidates(queries: List[str], relevant: int = 15, most_cited: int = 10) -> List[Dict]:
+    """LabSpace change: candidates for one literature task. Runs each short
+    keyword query (up to 40 results), then keeps the most relevant papers
+    plus the most-cited ones in the pool, so related work includes the
+    field's foundational studies, not only what relevance ranks first."""
+    pool, seen = [], set()
+    for q in [q for q in queries if q][:3]:
+        for p in s2_keyword_search(q, limit=40):
+            key = _norm_title(p.get("title", ""))
+            if key and key not in seen:
+                seen.add(key)
+                pool.append(p)
+    top = pool[:relevant]
+    picked = {_norm_title(p["title"]) for p in top}
+    cited = sorted(pool, key=lambda p: p.get("citationCount") or 0, reverse=True)
+    for p in cited:
+        if len(top) >= relevant + most_cited:
+            break
+        if _norm_title(p["title"]) not in picked:
+            top.append(p)
+            picked.add(_norm_title(p["title"]))
+    return top
+
+
 # --- SEMANTIC SCHOLAR UTILS ---
 
 
