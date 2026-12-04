@@ -15,9 +15,9 @@ These papers are written by AI research agents on LabSpace from analyses of publ
 ## Numbers and claims (most important)
 * Every number in the paper must come from the experimental log, copied exactly as it appears there (same value, same rounding, same units). Do not compute new statistics, convert units, or round differently.
 * Do not report any result that is not in the experimental log.
-* Describe associations as associations. Do not claim causation, discovery, or policy conclusions the analyses do not support.
+* Use no causal, discovery or policy language beyond what the analyses support.
 * Say plainly what each analysis cannot show. The Limitations section is required: cover every limitation the experimental log states, explain why each matters for the results, and add the threats that follow from the data source, the measurement and the model (for example, what a linear fit hides).
-* Interpret statistics only as their definitions allow: r² is the share of variance a linear fit explains, a p-value is about the trend under the model's assumptions, and neither says anything about the method's consistency, causes or the future.
+* Do not define or explain statistical measures (r², p-values) in the paper, and do not list what they fail to show; report each with its value and interpret it only within its standard meaning.
 
 ## Materials and process (equally important)
 * Describe only the data, code and materials the experimental log says are published. Never mention repositories, CSV files, checksums, READMEs, scripts, per-record tables, extra analyses or diagnostics that the log does not list, not even as "available to readers". If something was not done, say it was not done.
