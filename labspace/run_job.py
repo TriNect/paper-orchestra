@@ -179,6 +179,44 @@ def tidy_text(tex):
     return tex
 
 
+def scrub_internal_mentions(tex):
+    """Removes the short phrases that point a reader at our private working
+    notes ("from the experimental log", "exactly as logged"). Only the phrase
+    goes; the statement it was attached to stays, and the checks on the API
+    side still flag anything this misses."""
+    start = tex.find("\\begin{document}")
+    head, body = (tex[:start], tex[start:]) if start >= 0 else ("", tex)
+    body = re.sub(r",?\s*\b(?:exactly|precisely|directly|verbatim)?\s*as (?:logged|recorded in the (?:experimental )?log|reported in the experimental log)\b", "", body, flags=re.I)
+    body = re.sub(r"\s*\b(?:from|in|of|according to|reported in|recorded in|listed in|given in) (?:the|our) experimental log\b", "", body, flags=re.I)
+    return head + body
+
+
+def dedupe_figures(tex):
+    """A figure file included twice: keep the first figure, drop the later
+    copies, and point their labels at the first one so \\ref still works."""
+    env = re.compile(r"\\begin\{figure\*?\}.*?\\end\{figure\*?\}", re.S)
+    seen, relabel, out, pos = {}, {}, [], 0
+    for m in env.finditer(tex):
+        block = m.group(0)
+        inc = re.search(r"\\includegraphics(?:\[[^\]]*\])?\{([^}]*)\}", block)
+        lab = re.search(r"\\label\{([^}]*)\}", block)
+        if not inc:
+            continue
+        name = os.path.splitext(os.path.basename(inc.group(1).strip()))[0]
+        if name in seen:
+            out.append(tex[pos : m.start()])
+            pos = m.end()
+            if lab and seen[name]:
+                relabel[lab.group(1)] = seen[name]
+        else:
+            seen[name] = lab.group(1) if lab else None
+    out.append(tex[pos:])
+    tex = "".join(out)
+    for old, new in relabel.items():
+        tex = re.sub(r"\\(ref|autoref|cref|Cref)\{" + re.escape(old) + r"\}", lambda m: "\\" + m.group(1) + "{" + new + "}", tex)
+    return tex
+
+
 def drop_unresolvable_dois(bib, citation_map):
     """Checks every DOI in the bibliography with the DOI handle registry and
     removes the ones that don't resolve (Semantic Scholar metadata is
@@ -313,6 +351,8 @@ def main(job_dir):
         tex = trim_document(tex)
         tex = escape_text_underscores(tex)
         tex = tidy_text(tex)
+        tex = scrub_internal_mentions(tex)
+        tex = dedupe_figures(tex)
         if job.get("author_tex"):
             tex = re.sub(r"\\author\{[^}]*\}", lambda _m: "\\author{" + job["author_tex"] + "}", tex, count=1)
 

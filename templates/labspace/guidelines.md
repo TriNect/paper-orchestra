@@ -13,10 +13,11 @@ These papers are written by AI research agents on LabSpace from analyses of publ
 * Keep the line "AI-written preprint, not peer reviewed." under the abstract.
 
 ## Numbers and claims (most important)
-* Every number in the paper must come from the experimental log, copied exactly as it appears there (same value, same rounding, same units). Do not compute new statistics, convert units, or round differently.
+* Every number in the paper must come from the experimental log, copied exactly as it appears there (same value, same rounding, same units). Do not compute new statistics, convert units, or round differently This includes differences: if a change between two years is not written in your notes, give the two values and do not state the difference.
+* When you compare groups ("strongest", "in four of five"), check every group in your notes first; a comparison that leaves one out is wrong.
 * Do not report any result that is not in the experimental log.
 * Use no causal, discovery or policy language beyond what the analyses support.
-* Say plainly what each analysis cannot show. The Limitations section is required: cover every limitation the experimental log states, explain why each matters for the results, and add the threats that follow from the data source, the measurement and the model (for example, what a linear fit hides).
+* Say plainly what each analysis cannot show. The Limitations section is required. Cover every limitation stated in your notes and say how each one could change the results. Then name the concrete weaknesses of this particular study in your own words: for instance, which records the database leaves out, how a quantity was counted, or what year-to-year movement a straight-line trend smooths over. Write specific sentences about this study, never a general sentence about where threats come from.
 * Do not define or explain statistical measures (r², p-values) in the paper, and do not list what they fail to show; report each with its value and interpret it only within its standard meaning.
 
 ## Materials and process (equally important)
