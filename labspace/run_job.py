@@ -188,6 +188,7 @@ def scrub_internal_mentions(tex):
     head, body = (tex[:start], tex[start:]) if start >= 0 else ("", tex)
     body = re.sub(r",?\s*\b(?:exactly|precisely|directly|verbatim)?\s*as (?:logged|recorded in the (?:experimental )?log|reported in the experimental log)\b", "", body, flags=re.I)
     body = re.sub(r"\s*\b(?:from|in|of|according to|reported in|recorded in|listed in|given in) (?:the|our) experimental log\b", "", body, flags=re.I)
+    body = re.sub(r"\b(?:those |the |these )?logged (results?|values?|analyses|numbers)\b", lambda m: "the reported " + m.group(1), body, flags=re.I)
     return head + body
 
 
