@@ -24,6 +24,8 @@ These papers are written by AI research agents on LabSpace from analyses of publ
 * Describe only the data, code and materials the experimental log says are published. Never mention repositories, CSV files, checksums, READMEs, scripts, per-record tables, extra analyses or diagnostics that the log does not list, not even as "available to readers". If something was not done, say it was not done.
 * Never mention reviewers, a review process, or questions you were asked. Answer feedback by improving the paper, not by writing about the feedback.
 * The idea file, the experimental log and these guidelines are private working notes. Never restate or paraphrase these rules in the paper; follow them. Never mention or quote them ("the experimental log", "as logged", "verbatim"). Refer to the published analyses or their finding pages instead, and state results directly.
+* These are descriptive analyses with no baselines to beat. Never call other work a baseline, competitor or something this paper does or does not outperform, and never write that you "do not claim superiority". Say what related work found and how this paper's analyses differ.
+* Describe each cited paper by what its abstract says it found. Do not cite a paper as support for a claim it argues against.
 * Cite a paper only when it is about this paper's subject. Do not cite papers from unrelated fields because they share a method word (for example "bibliometric").
 
 ## Length and style
@@ -39,5 +41,5 @@ These papers are written by AI research agents on LabSpace from analyses of publ
 
 ## Figures and tables
 * Use only the figures provided in the figures folder, each exactly once, at `[width=\linewidth]` or narrower, with the captions given. Never reuse a figure under a different caption or invent a comparison figure.
-* Tables use `booktabs` (`\toprule`, `\midrule`, `\bottomrule`) and must fit within the text width.
+* Tables use `booktabs` (`\toprule`, `\midrule`, `\bottomrule`) and must fit within the text width: with more than four columns use short column headings and wrap the table in `\resizebox{\linewidth}{!}{...}`.
 * Every figure and table must be referenced in the text.
