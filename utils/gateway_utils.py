@@ -185,6 +185,39 @@ def _record_usage(model: str, usage, seconds: float):
             f.write(json.dumps(row) + "\n")
 
 
+def _complete(client, model, messages, max_tokens):
+    """One chat completion -> (answer text, finish_reason, usage).
+
+    With PO_GATEWAY_STREAM=1 the answer is streamed and joined here. Use it
+    for a server behind a proxy that drops requests with no reply after a
+    fixed time (Cloudflare, in front of Brev's public ports, ends them at
+    100 s with HTTP 524, and a long section takes minutes). Streaming sends
+    the reply's headers and reasoning tokens at once, so the request stays
+    open. Reasoning text, if the server returns it separately, is not part of
+    the answer either way.
+    """
+    if os.environ.get("PO_GATEWAY_STREAM", "") == "1":
+        stream = client.chat.completions.create(
+            model=model, messages=messages, max_tokens=max_tokens,
+            stream=True, stream_options={"include_usage": True},
+        )
+        parts, finish_reason, usage = [], None, None
+        for chunk in stream:
+            if getattr(chunk, "usage", None) is not None:
+                usage = chunk.usage
+            for choice in getattr(chunk, "choices", None) or []:
+                delta = getattr(choice, "delta", None)
+                text = getattr(delta, "content", None) if delta is not None else None
+                if text:
+                    parts.append(text)
+                if getattr(choice, "finish_reason", None):
+                    finish_reason = choice.finish_reason
+        return "".join(parts), finish_reason, usage
+    response = client.chat.completions.create(model=model, messages=messages, max_tokens=max_tokens)
+    choice = response.choices[0]
+    return choice.message.content or "", choice.finish_reason, getattr(response, "usage", None)
+
+
 def call_gateway_with_contents(
     contents,
     model_name: str,
@@ -214,12 +247,10 @@ def call_gateway_with_contents(
         try:
             _pace()
             started = time.time()
-            response = client.chat.completions.create(model=model, messages=messages, max_tokens=max_tokens)
-            _record_usage(model, getattr(response, "usage", None), time.time() - started)
-            choice = response.choices[0]
-            raw_response = choice.message.content or ""
+            raw_response, finish_reason, usage = _complete(client, model, messages, max_tokens)
+            _record_usage(model, usage, time.time() - started)
             if not raw_response.strip():
-                raise ValueError(f"Empty response from gateway (finish_reason={choice.finish_reason})")
+                raise ValueError(f"Empty response from gateway (finish_reason={finish_reason})")
             parsed_response = result_parsing_func(raw_response) if result_parsing_func else raw_response
             if check_parsed_response_not_none:
                 assert parsed_response is not None, "Parsed response is None"
