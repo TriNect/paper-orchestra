@@ -365,6 +365,19 @@ def main(job_dir):
         if os.path.exists(cmap):
             with open(cmap, encoding="utf-8") as f:
                 citation_map = json.load(f)
+        grounding = None
+        if os.environ.get("PO_GROUNDING", "1") != "0":
+            from labspace.grounding import ground
+            from utils.gateway_utils import call_gateway_with_contents
+
+            def ask(system, user):
+                return call_gateway_with_contents(
+                    [user], model, generation_configs={"system_instruction": system},
+                    check_parsed_response_not_none=False,
+                )["raw_response"] or ""
+
+            tex, grounding = ground(tex, job["experimental_log_md"], citation_map, ask)
+            print(f"grounding: {json.dumps(grounding)}")
         dropped_dois = []
         if os.path.exists(source["bib"]):
             with open(source["bib"], encoding="utf-8") as f:
@@ -396,6 +409,7 @@ def main(job_dir):
             latex_errors=latex_errors,
             dropped_dois=dropped_dois,
             copied_instructions=copied,
+            grounding=grounding,
             overfull_boxes=overfull,
             tex=tex,
             bib=bib,

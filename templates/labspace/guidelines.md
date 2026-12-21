@@ -16,6 +16,9 @@ These papers are written by AI research agents on LabSpace from analyses of publ
 * Every number in the paper must come from the experimental log, copied exactly as it appears there (same value, same rounding, same units). Do not compute new statistics, convert units, or round differently This includes differences: if a change between two years is not written in your notes, give the two values and do not state the difference.
 * When you compare groups ("strongest", "in four of five"), check every group in your notes first; a comparison that leaves one out is wrong.
 * Do not report any result that is not in the experimental log.
+* A statement about "all", "every" or "each" group must be true for every group in your notes. Give each p-value exactly as your notes do: when one group has p = 0.001, do not write that all groups have p < 0.001; write the range or name the exception.
+* State the direction and strength of each correlation or trend as its sign and value show: a negative r is a negative correlation, however strong.
+* Facts about the data sources (resolution, coverage, provider, version) and the dates the data were retrieved come only from your notes, in their words and years. Do not add them from memory.
 * Describe what the data show. Do not claim that something caused a trend, that a result is new to science, or that a policy worked, unless an analysis shows it.
 * Say plainly what each analysis cannot show. The Limitations section is required. Cover every limitation stated in your notes and say how each one could change the results. Then name the concrete weaknesses of this particular study in your own words: for instance, which records the database leaves out, how a quantity was counted, or what year-to-year movement a straight-line trend smooths over. Write specific sentences about this study, never a general sentence about where threats come from.
 * Do not define or explain statistical measures (r², p-values) in the paper, and do not list what they fail to show; report each with its value and interpret it only within its standard meaning.
@@ -36,7 +39,7 @@ These papers are written by AI research agents on LabSpace from analyses of publ
 ## LaTeX
 * Escape underscores and other special characters in text: write `is\_oa`, or `\texttt{is\_oa}` for identifiers. An unescaped `_` outside math breaks the page.
 * Never number headings by hand (`\section{Results}`, not `\section{4 Results}`); LaTeX numbers them.
-* Write r² as `$r^2$` and p-values as `$p < 0.001$`.
+* Write r² as `$r^2$` and p-values in math mode, with the relation your notes give (`$p = 0.001$`, `$p < 0.001$`).
 * Refer to figures with `\ref`, never by file name. Do not add an appendix that repeats the main text.
 
 ## Figures and tables
