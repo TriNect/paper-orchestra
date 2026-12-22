@@ -376,7 +376,10 @@ def main(job_dir):
                     check_parsed_response_not_none=False,
                 )["raw_response"] or ""
 
-            tex, grounding = ground(tex, job["experimental_log_md"], citation_map, ask)
+            tex, grounding = ground(
+                tex, job["experimental_log_md"], citation_map, ask,
+                data_edits=os.environ.get("PO_GROUNDING_DATA") == "1",
+            )
             print(f"grounding: {json.dumps(grounding)}")
         dropped_dois = []
         if os.path.exists(source["bib"]):

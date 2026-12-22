@@ -6,15 +6,18 @@ against its sources and the paper is edited in plain, checkable ways.
    support is removed from that sentence (a sentence whose subject was the
    unsupported work is dropped). Nothing is reworded here, so this step can
    only take claims of support away, never add them.
-2. Data statements. The model compares the paper's statements about its own
+2. Data statements (off by default). The model compares the paper's statements about its own
    data with the experimental log and proposes minimal replacements. An edit
    is applied only if its old text occurs exactly once in the paper and every
    number in the new text already appears in the log or in the old text, so a
-   fix cannot bring in a value from nowhere.
+   fix cannot bring in a value from nowhere. That guard is not enough: on the
+   2026-12-21 batch the model miscounted the log and rewrote correct totals
+   (22 topics to 20, 16 cities to 15), and both numbers were in the log. Leave
+   it off until counts are checked by code.
 
 Both steps take an ``ask(system, user) -> str`` callable, so the job uses the
 model it writes with and tests can use any endpoint. Set PO_GROUNDING=0 to
-turn the pass off.
+turn the pass off and PO_GROUNDING_DATA=1 to turn step 2 on.
 """
 
 import json
@@ -230,8 +233,8 @@ def check_data(tex, log_text, ask, log=print):
     return re.sub(r"[ \t]{2,}", " ", tex), applied, proposed
 
 
-def ground(tex, log_text, citation_map, ask, log=print):
-    """Both steps. Returns (tex, report)."""
+def ground(tex, log_text, citation_map, ask, log=print, data_edits=False):
+    """The citation step, then the data step if asked for. Returns (tex, report)."""
     report = {}
     try:
         tex, dropped, checked = check_citations(tex, citation_map, ask, log=log)
@@ -239,6 +242,9 @@ def ground(tex, log_text, citation_map, ask, log=print):
     except Exception as exc:  # the paper still goes to LabSpace's own checks
         log(f"grounding: citation step failed: {exc}")
         report["citations"] = {"error": str(exc)[:300]}
+    if not data_edits:
+        report["data"] = {"skipped": True}
+        return tex, report
     try:
         tex, applied, proposed = check_data(tex, log_text, ask, log=log)
         report["data"] = {"proposed": proposed, "applied": applied}

@@ -2,7 +2,7 @@
 
 import json
 
-from labspace.grounding import citation_items, check_citations, check_data, edit_is_safe, remove_citations, _numbers
+from labspace.grounding import DATA_SYSTEM, citation_items, check_citations, check_data, edit_is_safe, ground, remove_citations, _numbers
 
 TEX = r"""\documentclass{article}
 \begin{document}
@@ -70,6 +70,23 @@ def test_data_edits_are_guarded():
     out, applied, proposed = check_data(TEX, LOG, ask, log=lambda *_: None)
     assert (applied, proposed) == (2, 4), (applied, proposed)
     assert "$p \\le 0.001$" in out and "strong negative correlation" in out and "mortality 42" not in out
+
+
+def test_data_edits_are_off_by_default():
+    asked = []
+
+    def ask(system, user):
+        asked.append(system)
+        if system == DATA_SYSTEM:
+            return json.dumps({"edits": [{"old": "a strong positive correlation", "new": "a strong negative correlation", "why": ""}]})
+        return '{"unsupported": []}'
+
+    out, report = ground(TEX, LOG, CMAP, ask, log=lambda *_: None)
+    assert out == TEX and report["data"] == {"skipped": True}
+    assert asked and DATA_SYSTEM not in asked  # the model isn't even asked
+
+    out, report = ground(TEX, LOG, CMAP, ask, log=lambda *_: None, data_edits=True)
+    assert "strong negative correlation" in out and report["data"]["applied"] == 1
 
 
 def test_remove_keeps_other_keys():
